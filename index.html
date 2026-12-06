@@ -492,6 +492,13 @@
         #faq-cats::-webkit-scrollbar { display: none; }
         #faq-cats .div-chip { flex: 0 0 auto; white-space: nowrap; }
       }
+    
+      @media (max-width: 480px) {
+        .faq-hero-search { gap: 8px; }
+        .faq-hero-search button { padding: 0 16px; }
+        .faq-hero-search button[aria-label^="Add"] { padding: 0; width: 52px; flex: 0 0 52px; font-size: 24px; line-height: 1; }
+        .faq-add-lbl { display: none; }
+      }
     </style>
   </head>
   <body>
@@ -649,6 +656,7 @@
           <div class="faq-hero-search">
             <input type="text" id="faqSearchInput" placeholder="খুঁজুন… (Enter = কপি)" autocomplete="off" oninput="faqSearchDebounced()" onkeydown="faqEnter(event)">
             <button type="button" onclick="searchFAQ()">Search</button>
+            <button type="button" onclick="openFaqModal()" title="Add Question &amp; Answer" aria-label="Add Question &amp; Answer">+<span class="faq-add-lbl"> Add</span></button>
           </div>
         </header>
         <div class="faq-trending" id="faq-trending" style="display:none;">
@@ -658,10 +666,7 @@
         <div class="rp-chiprow" id="faq-cats" style="flex-wrap:wrap; overflow:visible;"></div>
         <div class="faq-toolbar">
           <span class="faq-count" id="faq-count">Loading questions...</span>
-          <button class="faq-add-btn" type="button" onclick="openFaqModal()">
-            <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-            Add Question & Answer
-          </button>
+
         </div>
         <div id="faq-home" class="faq-cat-grid"></div>
         <div id="faq-list-wrap" style="display:none;">
