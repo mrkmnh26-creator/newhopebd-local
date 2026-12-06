@@ -462,6 +462,36 @@
     
       .faq-edit-btn { margin: 14px 0 0 8px; width: 40px; height: 36px; border: 0; border-radius: 999px; background: var(--bg-color); color: var(--text-main); cursor: pointer; display: inline-grid; place-items: center; vertical-align: top; }
       .faq-edit-btn:hover { background: var(--icon-bg); color: var(--brand-primary); }
+    
+      /* ===== FAQ quick-reply list ===== */
+      #faq-list { display: grid; gap: 12px; padding: 0 20px; }
+      .fq-row { background: var(--card-bg); border: 1px solid #edf1ee; border-radius: 18px; padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.03); }
+      .fq-row.pinned { border-color: #f5d27a; }
+      .fq-cat { display: inline-block; margin-bottom: 7px; font-size: 11px; font-weight: 800; color: var(--brand-primary); background: var(--icon-bg); padding: 3px 10px; border-radius: 999px; }
+      .fq-title { font-weight: 800; font-size: 15px; line-height: 1.45; color: var(--text-main); cursor: pointer; }
+      .fq-prev { margin-top: 6px; font-size: 13.5px; line-height: 1.65; color: var(--text-muted); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+      .fq-row.open .fq-prev { display: block; -webkit-line-clamp: unset; color: var(--text-main); }
+      .fq-actions { display: flex; gap: 8px; align-items: center; }
+      .fq-copy { flex: 1; border: 0; background: var(--brand-primary); color: #fff; font: inherit; font-weight: 800; font-size: 13.5px; padding: 12px 14px; border-radius: 12px; cursor: pointer; }
+      .fq-copy:active { transform: scale(.98); }
+      .fq-icon { width: 44px; height: 44px; flex: 0 0 44px; border: 0; border-radius: 12px; background: var(--bg-color); color: var(--text-muted); display: grid; place-items: center; cursor: pointer; }
+      .fq-icon:hover { background: var(--icon-bg); color: var(--brand-primary); }
+      .fq-icon.on { color: #f5a300; background: #fff6df; }
+      .fq-icon svg { width: 20px; height: 20px; fill: currentColor; }
+      mark.fq-hit { background: #fff0a8; color: inherit; border-radius: 3px; padding: 0 2px; }
+      #faq-toast { position: fixed; left: 50%; bottom: 112px; transform: translate(-50%, 20px); background: #14281d; color: #fff; font-weight: 700; font-size: 13.5px; padding: 11px 20px; border-radius: 999px; opacity: 0; pointer-events: none; transition: .25s ease; z-index: 100002; max-width: 90vw; text-align: center; }
+      #faq-toast.show { opacity: 1; transform: translate(-50%, 0); }
+      @media (min-width: 768px) { #faq-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } #faq-toast { bottom: 40px; } }
+    
+      #faq-list { align-items: stretch !important; }
+      .fq-row > div:first-child { flex: 1; }
+      .fq-actions { margin-top: auto; }
+    
+      @media (max-width: 767px) {
+        #faq-cats { flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none; }
+        #faq-cats::-webkit-scrollbar { display: none; }
+        #faq-cats .div-chip { flex: 0 0 auto; white-space: nowrap; }
+      }
     </style>
   </head>
   <body>
@@ -617,14 +647,15 @@
           <h1 class="faq-hero-title">How can we help?</h1>
           <div class="faq-hero-sub">কীভাবে আমরা সাহায্য করতে পারি?</div>
           <div class="faq-hero-search">
-            <input type="text" id="faqSearchInput" placeholder="Search questions or topics..." autocomplete="off" oninput="faqSearchDebounced()" onkeydown="if(event.key==='Enter') searchFAQ()">
+            <input type="text" id="faqSearchInput" placeholder="খুঁজুন… (Enter = কপি)" autocomplete="off" oninput="faqSearchDebounced()" onkeydown="faqEnter(event)">
             <button type="button" onclick="searchFAQ()">Search</button>
           </div>
         </header>
         <div class="faq-trending" id="faq-trending" style="display:none;">
-          <div class="faq-trending-label">Trending Topics:</div>
+          <div class="faq-trending-label">Quick reply:</div>
           <div class="faq-trending-list" id="faq-trending-list"></div>
         </div>
+        <div class="rp-chiprow" id="faq-cats" style="flex-wrap:wrap; overflow:visible;"></div>
         <div class="faq-toolbar">
           <span class="faq-count" id="faq-count">Loading questions...</span>
           <button class="faq-add-btn" type="button" onclick="openFaqModal()">
@@ -1372,86 +1403,142 @@
           .sort((a, b) => (a.name === FAQ_GENERAL.name) - (b.name === FAQ_GENERAL.name) || b.idx.length - a.idx.length);
       }
 
-      function faqTrendingIdx() {
-        const flagged = allFaqData.map((x, i) => x.t ? i : -1).filter(i => i >= 0);
-        if (flagged.length) return flagged.slice(0, 6);
-        const v = faqViews();
-        const top = allFaqData.map((x, i) => i).filter(i => v[allFaqData[i].q] > 0).sort((a, b) => v[allFaqData[b].q] - v[allFaqData[a].q]).slice(0, 6);
-        return top.length ? top : allFaqData.map((x, i) => i).slice(0, 5);
+      // =====================================================
+      //  FAQ দ্রুত রিপ্লাই: সার্চ → এক ট্যাপে কপি
+      // =====================================================
+      let faqCat = 'All';
+      function faqPins() { try { return JSON.parse(localStorage.getItem('nh_faq_pins') || '[]'); } catch (e) { return []; } }
+      function faqSetPins(a) { try { localStorage.setItem('nh_faq_pins', JSON.stringify(a)); } catch (e) {} }
+      function faqNorm(t) {
+        return String(t || '').toLowerCase().replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[\u200c\u200d]/g, '')
+          .replace(/[“”"'`.,;:!?()\[\]{}\/\\|\-–—_*#]+/g, ' ').replace(/\s+/g, ' ').trim();
+      }
+      function faqTokens(q) { return faqNorm(q).split(' ').filter(Boolean); }
+      function faqEsc(t) { return faqEscape(t); }
+      function faqHl(text, tokens) {
+        const t = String(text || '');
+        if (!tokens.length) return faqEsc(t);
+        const re = new RegExp('(' + tokens.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+        return t.split(re).map((part, i) => i % 2 ? `<mark class="fq-hit">${faqEsc(part)}</mark>` : faqEsc(part)).join('');
       }
 
-      function renderFAQ() { faqRefresh(); } // পুরোনো কলগুলোর জন্য
+      // র‍্যাঙ্কিং: প্রশ্নে মিল > উত্তরে মিল; সব শব্দ মিললে উপরে; পিন ও বেশি ব্যবহৃত সামান্য এগিয়ে
+      function faqSearchList(query) {
+        const tokens = faqTokens(query), pins = faqPins(), views = faqViews();
+        let list = allFaqData.map((it, i) => ({ it, i })).filter(x => faqCat === 'All' || faqCatOf(x.it) === faqCat);
+        if (!tokens.length) {
+          const pinned = list.filter(x => pins.includes(x.it.q)), rest = list.filter(x => !pins.includes(x.it.q));
+          return { idxs: pinned.concat(rest).map(x => x.i), partial: false, tokens };
+        }
+        const phrase = tokens.join(' ');
+        const scored = list.map(x => {
+          const qn = faqNorm(x.it.q), an = faqNorm(x.it.a), cn = faqNorm(faqCatOf(x.it)), all = qn + ' ' + an + ' ' + cn;
+          const hit = tokens.filter(t => all.includes(t)).length;
+          let sc = (hit === tokens.length ? 100 : 0) + (qn.includes(phrase) ? 40 : 0);
+          tokens.forEach(t => { if (qn.includes(t)) sc += 12; if (an.includes(t)) sc += 3; if (cn.includes(t)) sc += 2; });
+          if (pins.includes(x.it.q)) sc += 6; sc += Math.min(views[x.it.q] || 0, 5);
+          return { i: x.i, sc, hit };
+        });
+        let found = scored.filter(x => x.hit === tokens.length), partial = false;
+        if (!found.length) { found = scored.filter(x => x.hit > 0); partial = found.length > 0; }
+        found.sort((a, b) => b.sc - a.sc);
+        return { idxs: found.map(x => x.i), partial, tokens };
+      }
+
+      function faqQuickIdx() {
+        const pins = faqPins(), views = faqViews(), out = [];
+        const add = i => { if (i >= 0 && !out.includes(i) && out.length < 8) out.push(i); };
+        pins.forEach(q => add(allFaqData.findIndex(x => x.q === q)));
+        allFaqData.forEach((x, i) => { if (x.t) add(i); });
+        allFaqData.map((x, i) => i).filter(i => (views[allFaqData[i].q] || 0) > 0).sort((a, b) => views[allFaqData[b].q] - views[allFaqData[a].q]).forEach(add);
+        return out;
+      }
+
+      function renderFAQ() { faqRefresh(); } // পুরোনো কলের জন্য
 
       function faqRefresh() {
-        const total = allFaqData.length, cats = faqGroup();
-        const count = document.getElementById('faq-count');
-        const home = document.getElementById('faq-home'), listWrap = document.getElementById('faq-list-wrap'), trending = document.getElementById('faq-trending');
         const query = document.getElementById('faqSearchInput').value.trim();
-        if (faqView === 'home' && query) faqView = 'search';
+        const total = allFaqData.length, pins = faqPins();
+        document.getElementById('faq-home').style.display = 'none';
+        document.getElementById('faq-list-wrap').style.display = 'block';
+        const bar = document.querySelector('#faq-list-wrap .faq-listbar'); if (bar) bar.style.display = 'none';
+        const hero = document.querySelector('#sec-faq .faq-hero');
 
-        if (faqView === 'home') {
-          home.style.display = total ? 'grid' : 'block'; listWrap.style.display = 'none';
-          if (count) count.innerText = total ? `${total} question${total === 1 ? '' : 's'} · ${cats.length} topic${cats.length === 1 ? '' : 's'}` : 'No questions yet';
-          // Trending
-          const tIdx = total ? faqTrendingIdx() : [];
-          trending.style.display = tIdx.length ? 'flex' : 'none';
-          document.querySelector('#sec-faq .faq-hero').classList.toggle('compact', !tIdx.length);
-          document.getElementById('faq-trending-list').innerHTML = tIdx.map(i => `<button type="button" class="faq-trend-chip" onclick="faqOpenAnswer(${i})">${faqEscape(faqShort(allFaqData[i].q, 34))}</button>`).join('');
-          // Topic cards
-          if (!total) {
-            home.innerHTML = `<div class="faq-empty"><div class="faq-empty-icon">?</div><strong>No FAQ found</strong><div style="margin-top:6px; font-size:13px;">নতুন প্রশ্ন ও উত্তর যোগ করতে উপরের বাটনে ক্লিক করুন।</div></div>`;
-            return;
-          }
-          home.innerHTML = cats.map(c => {
-            const meta = faqCatMeta(c.name), shown = c.idx.slice(0, 5);
-            return `<div class="faq-cat-card">
-              <div class="faq-cat-head"><div class="faq-cat-icon"><svg viewBox="0 0 24 24"><path d="${FAQ_ICONS[meta.icon] || FAQ_ICONS.help}"/></svg></div>
-                <div><div class="faq-cat-title">${faqEscape(meta.name)}</div>${meta.bn ? `<div class="faq-cat-bn">${faqEscape(meta.bn)}</div>` : ''}</div></div>
-              <ul class="faq-cat-links">${shown.map(i => `<li><button type="button" onclick="faqOpenAnswer(${i})">${faqEscape(allFaqData[i].q)}</button></li>`).join('')}</ul>
-              ${c.idx.length > shown.length ? `<button type="button" class="faq-see-all" onclick="faqShowCategory(this.dataset.cat)" data-cat="${faqEscape(c.name)}">See all ${c.idx.length} &rarr;</button>` : ''}
-            </div>`;
-          }).join('');
+        // দ্রুত রিপ্লাই চিপ (সার্চ না থাকলে): ক্লিকেই কপি
+        const q = faqQuickIdx(), trending = document.getElementById('faq-trending');
+        const showQuick = q.length && !query;
+        trending.style.display = showQuick ? 'flex' : 'none';
+        if (hero) hero.classList.toggle('compact', !showQuick);
+        document.getElementById('faq-trending-list').innerHTML = q.map(i => `<button type="button" class="faq-trend-chip" title="ক্লিক করলেই কপি হবে" onclick="faqQuickCopy(${i}, null)">${faqEsc(faqShort(allFaqData[i].q, 30))}</button>`).join('');
+
+        // ক্যাটাগরি ফিল্টার
+        const counts = {}; allFaqData.forEach(x => { const c = faqCatOf(x); counts[c] = (counts[c] || 0) + 1; });
+        const names = Object.keys(counts).sort((a, b) => (a === FAQ_GENERAL.name) - (b === FAQ_GENERAL.name) || counts[b] - counts[a]);
+        if (faqCat !== 'All' && !counts[faqCat]) faqCat = 'All';
+        document.getElementById('faq-cats').innerHTML = total ? ['All'].concat(names).map(c =>
+          `<button type="button" class="div-chip ${faqCat === c ? 'active' : ''}" data-c="${faqEsc(c)}" onclick="faqSetCat(this.dataset.c)">${faqEsc(c)} (${c === 'All' ? total : counts[c]})</button>`).join('') : '';
+
+        const res = faqSearchList(query), list = document.getElementById('faq-list'), count = document.getElementById('faq-count');
+        if (count) count.innerText = !total ? 'No replies yet' : (query || faqCat !== 'All') ? `${res.idxs.length} of ${total} replies${res.partial ? ' · আংশিক মিল' : ''}` : `${total} replies`;
+        if (!total) { list.innerHTML = `<div class="faq-empty" style="grid-column:1/-1;"><div class="faq-empty-icon">?</div><strong>No FAQ found</strong><div style="margin-top:6px; font-size:13px;">নতুন প্রশ্ন ও উত্তর যোগ করতে উপরের বাটনে ক্লিক করুন।</div></div>`; return; }
+        if (!res.idxs.length) {
+          list.innerHTML = `<div class="faq-empty" style="grid-column:1/-1;"><div class="faq-empty-icon">?</div><strong>কিছু পাওয়া যায়নি</strong><div style="margin-top:6px; font-size:13px;">অন্য শব্দ দিয়ে খুঁজুন, অথবা এটিকে নতুন রিপ্লাই হিসেবে যোগ করুন।</div>${query ? `<button type="button" class="faq-form-btn save" style="margin-top:14px;" onclick="faqAddFromQuery()">+ "${faqEsc(faqShort(query, 30))}" যোগ করুন</button>` : ''}</div>`;
           return;
         }
-
-        // লিস্ট ভিউ: ক্যাটাগরি বা সার্চ রেজাল্ট
-        home.style.display = 'none'; trending.style.display = 'none'; listWrap.style.display = 'block';
-        document.querySelector('#sec-faq .faq-hero').classList.add('compact');
-        let idxs, title;
-        if (faqView === 'cat') {
-          idxs = allFaqData.map((x, i) => i).filter(i => faqCatOf(allFaqData[i]) === faqActiveCat);
-          title = faqEscape(faqActiveCat);
-        } else {
-          const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
-          idxs = allFaqData.map((x, i) => i).filter(i => {
-            const hay = (allFaqData[i].q + ' ' + allFaqData[i].a + ' ' + faqCatOf(allFaqData[i])).toLowerCase();
-            return tokens.every(t => hay.includes(t));
-          });
-          title = `Results for “${faqEscape(query)}”`;
-        }
-        if (count) count.innerText = `${idxs.length} question${idxs.length === 1 ? '' : 's'} found`;
-        document.getElementById('faq-list-title').innerHTML = title;
-        const list = document.getElementById('faq-list');
-        if (!idxs.length) { list.innerHTML = `<div class="faq-empty"><div class="faq-empty-icon">?</div><strong>No matching question</strong><div style="margin-top:6px; font-size:13px;">অন্য শব্দ দিয়ে খুঁজে দেখুন।</div></div>`; return; }
-        list.innerHTML = idxs.map(i => {
-          const it = allFaqData[i];
-          return `<div class="faq-item">
-            <div class="faq-q" role="button" tabindex="0" onclick="faqToggle(this, ${i})" onkeydown="if(event.key==='Enter'||event.key===' ') faqToggle(this, ${i})"><div><span>${faqEscape(it.q)}</span>${faqView === 'search' ? `<div class="faq-meta">${faqEscape(faqCatOf(it))}</div>` : ''}</div><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg></div>
-            <div class="faq-a"><div title="Double tap to copy" ondblclick="faqCopyIdx(${i}, this.nextElementSibling)">${faqEscape(it.a)}</div><button type="button" class="faq-copy-btn" onclick="faqCopyIdx(${i}, this)">Copy answer</button><button type="button" class="faq-edit-btn" title="Edit" aria-label="Edit" onclick="faqEdit(${i})"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button></div>
-          </div>`;
+        list.innerHTML = res.idxs.map(i => {
+          const it = allFaqData[i], pinned = pins.includes(it.q);
+          return `<div class="fq-row ${pinned ? 'pinned' : ''}" data-i="${i}">
+            <div><span class="fq-cat">${faqEsc(faqCatOf(it))}</span>
+              <div class="fq-title" onclick="faqRowToggle(this)">${faqHl(it.q, res.tokens)}</div>
+              <div class="fq-prev" onclick="faqRowToggle(this)">${faqHl(it.a, res.tokens)}</div></div>
+            <div class="fq-actions">
+              <button type="button" class="fq-copy" onclick="faqQuickCopy(${i}, this)">Copy reply</button>
+              <button type="button" class="fq-icon" title="WhatsApp-এ পাঠান" aria-label="WhatsApp" onclick="faqWhats(${i})"><svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg></button>
+              <button type="button" class="fq-icon ${pinned ? 'on' : ''}" title="${pinned ? 'পিন সরান' : 'পিন করুন (উপরে থাকবে)'}" aria-label="Pin" onclick="faqPinToggle(${i})"><svg viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></button>
+              <button type="button" class="fq-icon" title="Edit" aria-label="Edit" onclick="faqEdit(${i})"><svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button>
+            </div></div>`;
         }).join('');
       }
 
-      function faqToggle(headEl, i) {
-        const item = headEl.parentElement, opening = !item.classList.contains('active');
-        item.classList.toggle('active'); if (opening) faqBump(allFaqData[i].q);
+      let faqToastTimer = null;
+      function faqToast(msg) {
+        const t = document.getElementById('faq-toast'); t.innerText = msg; t.classList.add('show');
+        clearTimeout(faqToastTimer); faqToastTimer = setTimeout(() => t.classList.remove('show'), 1900);
       }
-      function faqShowHome() { faqView = 'home'; faqActiveCat = ''; document.getElementById('faqSearchInput').value = ''; faqRefresh(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-      function faqShowCategory(name) { faqView = 'cat'; faqActiveCat = name; document.getElementById('faqSearchInput').value = ''; faqRefresh(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-      function faqSearchDebounced() { clearTimeout(faqSearchTimer); faqSearchTimer = setTimeout(searchFAQ, 180); }
-      function searchFAQ() {
-        const q = document.getElementById('faqSearchInput').value.trim();
-        faqView = q ? 'search' : 'home'; faqActiveCat = ''; faqRefresh();
+      function faqCopyNow(text, done) {
+        const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); done(ok); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true)).catch(fallback); else fallback();
+      }
+      // এক ট্যাপে কপি (বাটন বা Quick-reply চিপ থেকে)
+      function faqQuickCopy(i, btn) {
+        const it = allFaqData[i]; if (!it) return;
+        faqCopyNow(it.a, ok => {
+          if (!ok) { faqToast('কপি করা যায়নি — উত্তরটি খুলে সিলেক্ট করুন'); return; }
+          faqBump(it.q); faqToast('✔ কপি হয়েছে: ' + faqShort(it.q, 32));
+          if (btn) { btn.innerText = '✔ Copied'; btn.style.background = '#0b7a43'; setTimeout(() => { btn.innerText = 'Copy reply'; btn.style.background = ''; }, 1600); }
+        });
+      }
+      function faqEnter(e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault(); clearTimeout(faqSearchTimer); faqRefresh();
+        const res = faqSearchList(document.getElementById('faqSearchInput').value.trim());
+        if (res.idxs.length) faqQuickCopy(res.idxs[0], null);
+      }
+      function faqWhats(i) { const it = allFaqData[i]; if (!it) return; faqBump(it.q); window.open('https://wa.me/?text=' + encodeURIComponent(it.a), '_blank'); }
+      function faqPinToggle(i) {
+        const it = allFaqData[i]; if (!it) return; const pins = faqPins(), k = pins.indexOf(it.q);
+        if (k >= 0) pins.splice(k, 1); else pins.unshift(it.q);
+        faqSetPins(pins); faqToast(k >= 0 ? 'পিন সরানো হয়েছে' : '★ পিন করা হয়েছে — সবসময় উপরে থাকবে'); faqRefresh();
+      }
+      function faqRowToggle(el) { el.closest('.fq-row').classList.toggle('open'); }
+      function faqSetCat(c) { faqCat = c; faqRefresh(); }
+      function faqShowHome() { faqCat = 'All'; document.getElementById('faqSearchInput').value = ''; faqRefresh(); }
+      function faqShowCategory(name) { faqCat = name; document.getElementById('faqSearchInput').value = ''; faqRefresh(); }
+      function faqSearchDebounced() { clearTimeout(faqSearchTimer); faqSearchTimer = setTimeout(faqRefresh, 150); }
+      function searchFAQ() { clearTimeout(faqSearchTimer); faqRefresh(); }
+      function faqAddFromQuery() {
+        const q = document.getElementById('faqSearchInput').value.trim(); openFaqModal();
+        document.getElementById('new-faq-question').value = q; document.getElementById('new-faq-answer').focus();
       }
 
       function faqCopyText(text, btn, okLabel, idleLabel) {
@@ -2110,7 +2197,7 @@
         const incName = document.getElementById('mk-inc-name').checked && c.person;
         const incArea = document.getElementById('mk-inc-area').checked;
         const bn = ['সম্মানিত গ্রাহক,', 'আসসালামু আলাইকুম। নিউ হোপ (New Hope)-এর সাথে যোগাযোগ করার জন্য আপনাকে অসংখ্য ধন্যবাদ!',
-                    'বিস্তারিত তথ্য জানতে অনুগ্রহ করে নিচের নম্বরে যোগাযোগ করুন।'];
+                    'বিস্তারিত তথ্য জানতে অনুগ্রহ করে আপনার এলাকার দায়িত্বপ্রাপ্ত প্রতিনিধির সাথে যোগাযোগ করুন:'];
         if (incName) bn.push('👤 নাম: ' + mkNameText(c));
         if (incArea && mkAreaText(c, 'bn')) bn.push('📍 এলাকা: ' + mkAreaText(c, 'bn'));
         bn.push('📞 মোবাইল: ' + c.phone, '', 'ধন্যবাদ!');
@@ -2898,5 +2985,6 @@
       }
     </script>
 
-  </body>
+  <div id="faq-toast" role="status" aria-live="polite"></div>
+</body>
 </html>
